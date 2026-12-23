@@ -1,18 +1,48 @@
 {
-  "name": "virtual-fs-node",
+  "name": "@ippodake.labs/super-md",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "A virtual filesystem that mounts a directory via FUSE and attaches computable metadata and execution layers to .super.md Markdown files.",
+  "main": "lib/processor.js",
+  "bin": {
+    "super-md": "index.js"
+  },
+  "files": [
+    "index.js",
+    "manage_mounts.js",
+    "lib"
+  ],
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "dev": "node index.js",
     "manage-mounts": "node manage_mounts.js"
   },
-  "keywords": [],
-  "author": "",
+  "engines": {
+    "node": ">=20"
+  },
+  "os": [
+    "linux",
+    "darwin"
+  ],
+  "keywords": [
+    "fuse",
+    "virtual-filesystem",
+    "markdown",
+    "super-md",
+    "cli",
+    "executable-markdown",
+    "md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/robincajas12/super.md.git"
+  },
+  "bugs": {
+    "url": "https://github.com/robincajas12/super.md/issues"
+  },
+  "homepage": "https://github.com/robincajas12/super.md#readme",
   "license": "ISC",
-  "bin": {
-    "virtual-fs": "index.js"
+  "publishConfig": {
+    "access": "public"
   },
   "dependencies": {
     "better-sqlite3": "^12.10.1",

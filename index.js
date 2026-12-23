@@ -28,7 +28,7 @@ function parseArgs(args) {
 
 const { mode: MODE_ARG, projectDir } = parseArgs(args)
 if (!projectDir) {
-  console.log("Uso: node index.js <project_dir> [--mode edit|exec]")
+  console.log("Uso: super-md <project_dir> [--mode edit|exec]")
   process.exit(1)
 }
 

@@ -9,12 +9,21 @@ super.md Node mounts a directory via FUSE and intercepts file read operations. C
 
 ## Usage
 ### Prerequisites
-- Node.js >= 14
+- Node.js >= 20
 - FUSE
+
+### Install
+```bash
+npm install -g @ippodake.labs/super-md
+```
 
 ### Start
 ```bash
-node index.js <project_directory>
+super-md <project_directory>
+```
+Or without installing:
+```bash
+npx @ippodake.labs/super-md <project_directory>
 ```
 If it is the first time you open this project, it will ask for the path where you want your virtual files to live
 
