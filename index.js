@@ -15,6 +15,12 @@ const rl = readline.createInterface({
 
 const args = process.argv.slice(2)
 
+// Subcomando: super-md mounts list|close <path>|close-all
+if (args[0] === "mounts") {
+  require("./manage_mounts").runCli(args.slice(1))
+  process.exit(0)
+}
+
 function parseArgs(args) {
   const modeIdx = args.indexOf("--mode")
   const mode = modeIdx !== -1 ? args[modeIdx + 1] : "edit"
@@ -29,6 +35,7 @@ function parseArgs(args) {
 const { mode: MODE_ARG, projectDir } = parseArgs(args)
 if (!projectDir) {
   console.log("Uso: super-md <project_dir> [--mode edit|exec]")
+  console.log("     super-md mounts list|close <path>|close-all")
   process.exit(1)
 }
 
