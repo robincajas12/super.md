@@ -6,6 +6,7 @@ const fs = require("fs")
 const readline = require("readline")
 const { processContent } = require("./lib/processor")
 const cache = require("./lib/cache")
+const scheduler = require("./lib/scheduler")
 
 const rl = readline.createInterface({
   input: process.stdin,
@@ -13,12 +14,25 @@ const rl = readline.createInterface({
 })
 
 const args = process.argv.slice(2)
-if (args.length < 1) {
-  console.log("Uso: node index.js <project_dir>")
+
+function parseArgs(args) {
+  const modeIdx = args.indexOf("--mode")
+  const mode = modeIdx !== -1 ? args[modeIdx + 1] : "edit"
+  if (mode !== "edit" && mode !== "exec") {
+    console.log("Modo inválido. Usa --mode edit|exec")
+    process.exit(1)
+  }
+  const projectDir = args.find(a => a !== "--mode" && a !== mode && !a.startsWith("--"))
+  return { mode, projectDir }
+}
+
+const { mode: MODE_ARG, projectDir } = parseArgs(args)
+if (!projectDir) {
+  console.log("Uso: node index.js <project_dir> [--mode edit|exec]")
   process.exit(1)
 }
 
-const PROJECT_ROOT = path.resolve(args[0])
+const PROJECT_ROOT = path.resolve(projectDir)
 const SUPER_MD_DIR = path.join(PROJECT_ROOT, ".super_md")
 const CONFIG_PATH = path.join(SUPER_MD_DIR, "config.json")
 
@@ -31,7 +45,7 @@ let CONFIG = {
   IGNORE_LIST: ["node_modules", ".git", ".super_md", "mnt"]
 }
 
-let MODE = "edit"
+let MODE = MODE_ARG
 const openHandles = new Map()
 
 async function start() {
@@ -42,6 +56,7 @@ async function start() {
 
   // Inicializar Caché SQLite
   cache.initCache(PROJECT_ROOT);
+  scheduler.init(PROJECT_ROOT);
 
   // 2. Cargar o crear Config
   if (fs.existsSync(CONFIG_PATH)) {
@@ -202,7 +217,15 @@ function main() {
       try { fs.truncateSync(getRealFilePath(p), s); cb(0) } catch(e) { cb(Fuse.EIO) }
     },
 
-    release: (filePath, fd, cb) => { openHandles.delete(filePath); cb(0) },
+    release: (filePath, fd, cb) => {
+      openHandles.delete(filePath)
+      const relative = filePath.startsWith("/") ? filePath.slice(1) : filePath
+      if (scheduler.isTaskFile(relative)) {
+        const realPath = path.join(CONFIG.PROJECT_DIR, relative)
+        if (fs.existsSync(realPath)) scheduler.handleTask(realPath)
+      }
+      cb(0)
+    },
     flush: (path, fd, cb) => cb(0),
     create: (filePath, mode, cb) => {
       try {
@@ -216,9 +239,11 @@ function main() {
     },
     unlink: (filePath, cb) => {
       try {
-        const s = path.join(CONFIG.SOURCE_DIR, filePath), p = path.join(CONFIG.PROJECT_DIR, filePath)
+        const relative = filePath.startsWith("/") ? filePath.slice(1) : filePath
+        const s = path.join(CONFIG.SOURCE_DIR, relative), p = path.join(CONFIG.PROJECT_DIR, relative)
         if (fs.existsSync(s)) fs.unlinkSync(s)
         if (fs.existsSync(p)) fs.unlinkSync(p)
+        if (scheduler.isTaskFile(relative)) scheduler.removeTask(path.join(CONFIG.PROJECT_DIR, relative))
         cb(0)
       } catch (e) { cb(Fuse.EIO) }
     },
