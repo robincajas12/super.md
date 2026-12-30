@@ -2,19 +2,27 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>SUPER.MD Documentation</title>
     <style>
         body { font-family: sans-serif; line-height: 1.6; max-width: 800px; margin: 2rem auto; padding: 0 1rem; }
-        code { background: ; padding: 0.2rem 0.4rem; border-radius: 4px; font-family: monospace; }
+        code { background: #f2f2f2; padding: 0.2rem 0.4rem; border-radius: 4px; font-family: monospace; }
         pre { background: #2d2d2d; color: #fff; padding: 1rem; border-radius: 6px; overflow-x: auto; }
+        pre code { background: none; color: inherit; padding: 0; }
+        table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+        th, td { border: 1px solid #ddd; padding: 0.5rem 0.7rem; text-align: left; vertical-align: top; }
+        th { background: #f5f5f5; }
         .img-container { margin: 1rem 0; }
+        .note { background: #fff8e1; border-left: 4px solid #f0c000; padding: 0.6rem 1rem; }
     </style>
 </head>
 <body>
 
     <h1>SUPER.MD</h1>
-    <p>A virtual filesystem that attaches computable metadata and execution layers to Markdown files.</p>
-    <p><code>super.md</code> Node mounts a directory via FUSE and intercepts file read operations. Content is processed on-demand by executing embedded code blocks.</p>
+    <p>A virtual filesystem for Markdown files that run their own code.</p>
+    <p><code>super.md</code> mounts a folder on your machine. Inside that folder, <code>.super.md</code> files
+        behave like normal Markdown when you edit them, and like live programs when you read them: the code
+        blocks are executed at read time and their output replaces the block.</p>
 
     <div class="img-container">
         <img width="400" alt="carbon (3)" src="https://github.com/user-attachments/assets/5d3bd3b9-1258-4458-a133-8835b940ae63" />
@@ -22,69 +30,318 @@
     </div>
 
     <section>
-        <h2>Usage</h2>
-        <h3>Prerequisites</h3>
+        <h2>1. Requirements</h2>
         <ul>
-            <li>Node.js >= 14</li>
-            <li>FUSE</li>
+            <li><strong>Node.js 20 or newer</strong></li>
+            <li><strong>FUSE</strong> — Linux (<code>fuse3</code> / <code>libfuse2</code>) or macOS (macFUSE)</li>
+            <li>Build tools for the native dependencies (<code>better-sqlite3</code>, <code>fuse-native</code>):
+                <ul>
+                    <li>Debian/Ubuntu: <code>sudo apt install build-essential python3 fuse3</code></li>
+                    <li>Fedora: <code>sudo dnf install gcc-c++ make python3 fuse-libs</code></li>
+                    <li>macOS: <code>xcode-select --install</code> + macFUSE</li>
+                </ul>
+            </li>
+            <li>Linux and macOS only (no Windows).</li>
         </ul>
-
-        <h3>Start</h3>
-        <pre><code>node index.js &lt;project_directory&gt;</code></pre>
-        <p>If it is the first time you open this project, it will ask for the path where you want your virtual files to live.</p>
-
-        <p><strong>All files must use the <code>.super.md</code></strong> extension; standard <code>.md</code> files will behave normally and remain unaffected.</p>
-        <p>In fact, every other file besides <code>.super.md</code> should work perfectly as normal files.</p>
-        <p><strong>You can use multiple code blocks in a single file.</strong></p>
+        <p>Scheduled tasks additionally require <strong>Linux with systemd</strong>.</p>
     </section>
 
     <section>
-        <h2>State Management</h2>
-        <ul>
-            <li><strong>Edit Mode (1/e):</strong> Standard source text.</li>
-            <li><strong>Exec Mode (2/x):</strong> Process output.</li>
-        </ul>
-        <p>All <code>.super.md</code> files can be edited in <strong>Edit Mode</strong> but are read-only in <strong>Exec Mode</strong>.</p>
+        <h2>2. Install</h2>
+        <pre><code>npm install -g @ippodake.labs/super-md</code></pre>
+        <p>Running it with no arguments prints the usage (and exits with code <code>1</code>):</p>
+        <pre><code>super-md</code></pre>
+        <pre><code>Uso: super-md &lt;project_dir&gt; [--mode edit|exec]
+     super-md mounts list|close &lt;path&gt;|close-all</code></pre>
+        <p>Or run it without installing:</p>
+        <pre><code>npx @ippodake.labs/super-md &lt;project_directory&gt;</code></pre>
     </section>
 
     <section>
-        <h2>Execution Blocks</h2>
+        <h2>3. First run</h2>
+        <pre><code>super-md ~/my-project</code></pre>
+        <p>The first time you open a project it asks where the virtual filesystem should be mounted
+            (the message is in Spanish):</p>
+        <pre><code>No se encontró punto de montaje para este proyecto.
+Escribe la ruta donde quieres montar el VFS:</code></pre>
+        <p>Type a path (it is created if it does not exist) and press Enter. The answer is saved in
+            <code>&lt;project&gt;/.super_md/config.json</code> so you are only asked once:</p>
+        <pre><code>Configuración guardada en: /home/you/my-project/.super_md/config.json
+VFS ONLINE: /tmp/vfs</code></pre>
+        <p class="note"><strong><code>VFS ONLINE: &lt;path&gt;</strong> means you are ready.</strong> Treat
+            <code>&lt;path&gt;</code> as a normal folder: open it in your editor, <code>cd</code> into it,
+            <code>cat</code> files, run scripts on them. Press <strong>Ctrl+C</strong> in the super.md
+            terminal to unmount and exit.</p>
+    </section>
 
-        <h3>run-node</h3>
-        <pre><code># Title
+    <section>
+        <h2>4. What gets created</h2>
+        <pre><code>my-project/
+├── .super_md/
+│   ├── config.json        # mount point (the only setting super.md reads)
+│   ├── archives/          # where every .super.md file actually lives
+│   ├── scripts/           # working folder for ```script blocks
+│   ├── scheduler/scripts/ # files used by scheduled tasks
+│   └── cache.db           # cached block results (SQLite)
+└── ... your real files ...</code></pre>
+        <p>At the mount root you also get a virtual file called <strong><code>.mode</code></strong>.
+            <code>.super_md</code>, <code>node_modules</code>, <code>.git</code> and <code>mnt</code> are
+            hidden at the root of the mount (they are still there).</p>
+    </section>
+
+    <section>
+        <h2>5. Files in the mount</h2>
+        <table>
+            <tr><th>What you do</th><th>Where it lands</th></tr>
+            <tr><td>Create/edit a normal file (<code>notes.txt</code>, <code>data.json</code>, <code>photo.png</code>)</td><td>your project folder</td></tr>
+            <tr><td>Create/edit a <code>something.super.md</code> file</td><td><code>&lt;project&gt;/.super_md/archives/</code></td></tr>
+            <tr><td>Create a folder</td><td>your project folder</td></tr>
+            <tr><td>Create a <code>*.task.md</code> file</td><td>your project folder</td></tr>
+        </table>
+        <p><strong>Create <code>.super.md</code> files through the mount</strong> (e.g.
+            <code>touch /tmp/vfs/idea.super.md</code>). One placed in the project folder by hand is in the
+            wrong place and reading it through the mount fails with an I/O error — move it into
+            <code>.super_md/archives/</code>.</p>
+        <ul>
+            <li>Standard <code>.md</code> files are untouched — no blocks are executed.</li>
+            <li>Several code blocks per file are fine; subfolders work.</li>
+            <li><code>mkdir</code>, <code>mv</code> and <code>rm</code> work through the mount.</li>
+            <li><strong><code>rmdir</code> is not supported</strong> — it gives
+                <code>ENOSYS: Function not implemented</code>. Delete directories from the project folder.</li>
+            <li><code>ls -la</code> shows <strong>1 MB</strong> as the size of every file. That is a display
+                quirk; the content you read is correct.</li>
+        </ul>
+    </section>
+
+    <section>
+        <h2>6. Modes</h2>
+        <table>
+            <tr><th>Mode</th><th>What <code>cat file.super.md</code> returns</th></tr>
+            <tr><td><strong>edit</strong> (default)</td><td>the raw source, code blocks included</td></tr>
+            <tr><td><strong>exec</strong></td><td>the source with every code block replaced by its output</td></tr>
+        </table>
+
+        <h3>Switching modes</h3>
+        <p>From the terminal running super.md (needs a real terminal):</p>
+        <table>
+            <tr><th>Key</th><th>Action</th></tr>
+            <tr><td><code>1</code> or <code>e</code></td><td>edit mode</td></tr>
+            <tr><td><code>2</code> or <code>x</code></td><td>exec mode</td></tr>
+            <tr><td><code>Ctrl+C</code></td><td>unmount and quit</td></tr>
+        </table>
+        <p>When starting:</p>
+        <pre><code>super-md ~/my-project --mode exec    # start directly in exec mode
+super-md ~/my-project --mode edit    # start in edit mode (default)</code></pre>
+        <p>From anywhere else, with the virtual <code>.mode</code> file:</p>
+        <pre><code>cat /tmp/vfs/.mode              # shows the current mode: "edit" or "exec"
+echo exec &gt; /tmp/vfs/.mode      # switch to exec
+echo edit &gt; /tmp/vfs/.mode      # switch to edit</code></pre>
+        <p>Only <code>edit</code> and <code>exec</code> are accepted; anything else makes the write fail.</p>
+        <p class="note">Exec mode changes what reads return. It is <strong>not</strong> a write lock:
+            saving a <code>.super.md</code> file while in exec mode still modifies the source.</p>
+    </section>
+
+    <section>
+        <h2>7. Code blocks</h2>
+        <p>Blocks only run when you read the file in <strong>exec</strong> mode.</p>
+
+        <h3>run-node — JavaScript with Node.js</h3>
+        <pre><code># My report
+
 ```run-node
-console.log("## 1 + 1: ", 1 + 1);
+console.log("## Today is " + new Date().toISOString().slice(0, 10));
 ```</code></pre>
-        <p>Running <code>cat file_name.super.md</code> should return this:</p>
-        <pre><code># Title
-## 1 + 1: 2</code></pre>
+        <p>Runs with the <strong>project folder</strong> as the working directory; <code>fs</code> and
+            <code>path</code> are already available and <code>await</code> works at the top level.</p>
 
-        <h3>run</h3>
+        <h3>run — any shell command</h3>
         <pre><code>```run
-echo "**hello**"
+echo "**hello** from $(pwd)"
 ```</code></pre>
-        <p>Running <code>cat file_name.super.md</code> should return this:</p>
-        <pre><code>**hello**</code></pre>
+        <p>Runs with the <strong>project folder</strong> as the working directory.</p>
 
-        <h3>script</h3>
+        <h3>script — commands run from the scripts folder</h3>
         <pre><code>```script
-./my-script
+./build.sh
 ```</code></pre>
+        <p>Runs with <code>&lt;project&gt;/.super_md/scripts</code> as the working directory.</p>
 
-        <h3>Caching</h3>
-        <p>Append a duration to a block tag. Syntax: <code>:time</code> (e.g., <code>:1h</code>).</p>
-        <p>Time units supported:</p>
+        <h3>Helpers for run-node</h3>
+        <table>
+            <tr><th>Helper</th><th>What it does</th></tr>
+            <tr><td><code>use("read")</code></td><td><code>read("file.txt")</code> → file contents as a string</td></tr>
+            <tr><td><code>use("ls")</code></td><td><code>ls(".")</code> → array of names in a folder</td></tr>
+            <tr><td><code>use("exists")</code></td><td><code>exists("file.txt")</code> → <code>true</code> / <code>false</code></td></tr>
+            <tr><td><code>use("json")</code></td><td><code>json("data.json")</code> → parsed object, or <code>null</code></td></tr>
+            <tr><td><code>use("print")</code></td><td><code>print("...")</code> → same as <code>console.log</code></td></tr>
+        </table>
+
+        <h3>Errors and limits</h3>
         <ul>
-            <li>seconds: s</li>
-            <li>minutes: m</li>
-            <li>hours: h</li>
-            <li>days: d</li>
+            <li>Every block has a <strong>10 second timeout</strong>.</li>
+            <li>A failing block does not break the file: the error is printed in place of the block
+                (<code>[Error en RUN: ...]</code>, <code>[Error en RUN-NODE: ...]</code>) and the rest of the
+                document is processed normally.</li>
+            <li>The super-md terminal logs each run: <code>[EXEC START]</code>, <code>[EXEC SUCCESS]</code>,
+                <code>[EXEC ERROR]</code>.</li>
         </ul>
-        <p>This block stores its output for 10 minutes. If 10 minutes have passed when reading the file, the code will execute again.</p>
-        <pre><code>```run:10m
-echo "cached result"
-```</code></pre>
     </section>
+
+    <section>
+        <h2>8. Caching</h2>
+        <p>Append <code>:&lt;duration&gt;</code> to the block tag to reuse its output:</p>
+        <pre><code>```run:10m
+curl -s https://api.example.com/stats
+```</code></pre>
+        <p>Units: <strong><code>s</code></strong> seconds, <strong><code>m</code></strong> minutes,
+            <strong><code>h</code></strong> hours, <strong><code>d</code></strong> days
+            (<code>:30s</code>, <code>:10m</code>, <code>:1h</code>, <code>:7d</code>).</p>
+        <ul>
+            <li>While the result is fresh, reading logs <code>[CACHE HIT] Found in cache (TTL: 10m)</code>
+                and nothing is executed.</li>
+            <li>When it expires, the block runs again on the next read.</li>
+            <li>Results are stored in <code>&lt;project&gt;/.super_md/cache.db</code>. Delete it to clear
+                everything.</li>
+        </ul>
+    </section>
+
+    <section>
+        <h2>9. Transmutation: .super.html.md → .super.html</h2>
+        <p>Name a file <code>name.super.&lt;extension&gt;.md</code> and, in <strong>exec mode</strong>, it
+            appears in listings without the trailing <code>.md</code>:</p>
+        <pre><code>reporte.super.html.md   →   reporte.super.html   (exec mode)
+reporte.super.html.md   →   reporte.super.html.md (edit mode)</code></pre>
+        <p>Reading <code>reporte.super.html</code> in exec mode returns a complete HTML page — the code
+            blocks run first, then the Markdown is rendered:</p>
+        <pre><code>&lt;html&gt;
+    &lt;head&gt;&lt;style&gt;body { font-family: sans-serif; padding: 40px; }&lt;/style&gt;&lt;/head&gt;
+    &lt;body&gt;&lt;h1&gt;My report&lt;/h1&gt;...&lt;/body&gt;
+&lt;/html&gt;</code></pre>
+        <pre><code>echo exec &gt; /tmp/vfs/.mode
+cat /tmp/vfs/reporte.super.html &gt; ~/reporte.html   # ready to open in a browser</code></pre>
+        <p>The same renaming applies to other extensions (<code>notes.super.txt.md</code> is listed as
+            <code>notes.super.txt</code> in exec mode), but only <code>.html</code> gets the HTML wrapper.</p>
+    </section>
+
+    <section>
+        <h2>10. Scheduled tasks</h2>
+        <p>A file ending in <strong><code>.task.md</code></strong> works like a cron job written in Markdown:
+            save it while the filesystem is mounted and super.md registers a systemd timer for it.</p>
+        <p><strong>Requirements:</strong> Linux + systemd user session, and the file must be created/saved
+            <strong>through the mount while super.md is running</strong>.</p>
+
+        <h3>Fields</h3>
+        <table>
+            <tr><th>Key</th><th>Required</th><th>Description</th></tr>
+            <tr><td><code>schedule</code></td><td>yes</td><td>cron expression <code>min hour dom mon dow</code> — <code>0 9 * * *</code> = every day at 09:00</td></tr>
+            <tr><td><code>executor</code></td><td>no</td><td><code>shell</code> (default) runs the body as a script · <code>ai</code> sends the body as a prompt to <code>command</code></td></tr>
+            <tr><td><code>command</code></td><td>with <code>ai</code></td><td>the program that receives the prompt (your LLM CLI)</td></tr>
+            <tr><td><code>expires</code></td><td>no</td><td><code>30s</code>, <code>5m</code>, <code>2h</code>, <code>7d</code> or a date — when it passes, the task stops and the file is deleted</td></tr>
+        </table>
+        <p>Everything below the frontmatter is the body: the script to run (<code>shell</code>) or the prompt
+            to send (<code>ai</code>).</p>
+
+        <pre><code>---
+schedule: 0 9 * * *
+expires: 7d
+---
+echo "hello from the scheduler"</code></pre>
+
+        <pre><code>---
+schedule: 0 9 * * *
+executor: ai
+command: kilo run --auto "$(cat {prompt})"
+---
+Escribe un resumen diario del proyecto.</code></pre>
+
+        <ul>
+            <li><code>{prompt}</code> is replaced by the path of a file containing your body — use it as
+                <code>$(cat {prompt})</code> or <code>--file {prompt}</code>.</li>
+            <li>If the command has no <code>{prompt}</code>, the body is piped to the command's stdin.</li>
+            <li><strong>Edit and save</strong> → the schedule is updated. <strong>Delete</strong> → the task
+                stops and its units are removed.</li>
+            <li>The timer shows up as <code>super-task-&lt;name&gt;.timer</code>. Check with
+                <code>systemctl --user list-timers 'super-task-*'</code>.</li>
+        </ul>
+    </section>
+
+    <section>
+        <h2>11. Managing mounts</h2>
+        <pre><code>super-md mounts list           # list active FUSE mounts
+super-md mounts close &lt;path&gt;   # unmount a specific path
+super-md mounts close-all      # unmount every FUSE mount</code></pre>
+        <p class="note">⚠️ <strong><code>mounts list</code> and <code>mounts close-all</code> act on every FUSE
+            mount on your machine</strong>, not only super.md's. Prefer <code>mounts close &lt;path&gt;</code>
+            with the exact path you want freed.</p>
+        <ul>
+            <li>Unmounting does not stop the super.md process — press <strong>Ctrl+C</strong> in its terminal
+                so it does not stay around holding the mount point.</li>
+            <li>Mounting a path that is already mounted makes super.md exit with code <code>1</code> and no
+                message. Unmount it first.</li>
+        </ul>
+    </section>
+
+    <section>
+        <h2>12. Troubleshooting</h2>
+        <table>
+            <tr><th>Symptom</th><th>Cause / fix</th></tr>
+            <tr><td><code>Cannot find module 'better-sqlite3'</code> or a build failure on install</td>
+                <td>Native dependency did not compile. Install build tools and run
+                    <code>npm rebuild -g @ippodake.labs/super-md</code></td></tr>
+            <tr><td><code>fuse.h: No such file or directory</code></td>
+                <td>FUSE headers missing — <code>sudo apt install fuse3</code></td></tr>
+            <tr><td>mount permission denied</td>
+                <td>FUSE not available for your user, or the mount point is not usable</td></tr>
+            <tr><td>Reading a <code>.super.md</code> gives <code>Input/output error</code></td>
+                <td>The file is not in <code>.super_md/archives/</code> — create it through the mount</td></tr>
+            <tr><td><code>super-md</code> exits immediately with code 1 and no output</td>
+                <td>That mount point is already mounted → <code>super-md mounts close &lt;path&gt;</code></td></tr>
+            <tr><td>Keys <code>1</code>/<code>2</code>/<code>x</code> do nothing</td>
+                <td>No real terminal (background job, pipe, IDE panel) → use <code>--mode</code> or the
+                    <code>.mode</code> file</td></tr>
+            <tr><td>A block shows <code>[Error en RUN: ...]</code></td>
+                <td>The command failed or exceeded the 10 second timeout; the rest of the file still works</td></tr>
+            <tr><td><code>rmdir: ... Function not implemented</code></td>
+                <td>Not supported through the mount — remove the directory from the project folder</td></tr>
+            <tr><td><code>ls -la</code> reports 1 MB for every file</td>
+                <td>Display quirk of the mount; content is correct</td></tr>
+            <tr><td>Scheduled task never fires</td>
+                <td>Needs Linux + systemd user session and a save while mounted — check
+                    <code>systemctl --user list-timers 'super-task-*'</code></td></tr>
+            <tr><td>Mount is stuck / process died</td>
+                <td><code>super-md mounts close &lt;path&gt;</code>, then Ctrl+C or kill the process</td></tr>
+        </table>
+    </section>
+
+    <section>
+        <h2>13. Command reference</h2>
+        <pre><code>super-md &lt;project_dir&gt; [--mode edit|exec]
+super-md mounts list
+super-md mounts close &lt;path&gt;
+super-md mounts close-all</code></pre>
+        <table>
+            <tr><th>Option / command</th><th>Description</th></tr>
+            <tr><td><code>&lt;project_dir&gt;</code></td><td>the folder to mount (required)</td></tr>
+            <tr><td><code>--mode edit</code></td><td>start in edit mode — reads return the raw source (default)</td></tr>
+            <tr><td><code>--mode exec</code></td><td>start in exec mode — reads return the executed output</td></tr>
+            <tr><td><code>mounts list</code></td><td>print the FUSE mounts present on the system</td></tr>
+            <tr><td><code>mounts close &lt;path&gt;</code></td><td>unmount one path</td></tr>
+            <tr><td><code>mounts close-all</code></td><td>attempt to unmount <strong>every</strong> FUSE mount on the system</td></tr>
+        </table>
+        <table>
+            <tr><th>Block tag</th><th>Meaning</th></tr>
+            <tr><td><code>```run</code></td><td>shell command, working directory = project folder</td></tr>
+            <tr><td><code>```run-node</code></td><td>Node.js code, working directory = project folder</td></tr>
+            <tr><td><code>```script</code></td><td>command, working directory = <code>&lt;project&gt;/.super_md/scripts</code></td></tr>
+            <tr><td><code>:&lt;duration&gt;</code> after the tag</td><td>cache the result (<code>30s</code>, <code>10m</code>, <code>1h</code>, <code>7d</code>)</td></tr>
+        </table>
+        <p><strong>Exit codes:</strong> <code>0</code> on success · <code>1</code> on invalid usage
+            (bad <code>--mode</code> value, missing project directory, or mount already in use).</p>
+    </section>
+
+    <footer>
+        <p>ISC · <a href="https://github.com/robincajas12/super.md">github.com/robincajas12/super.md</a></p>
+    </footer>
 
 </body>
 </html>
